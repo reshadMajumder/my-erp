@@ -1005,4 +1005,48 @@ void main() {
 
     aiStore.dispose();
   });
+
+  testWidgets('Tapping chat bubble opens WhatsApp-style options sheet with Share and multi-select', (
+    tester,
+  ) async {
+    final aiStore = AiManagerStore(overlayService: _FakeSystemOverlay());
+    aiStore.messages = [
+      AiChatMessage(
+        id: 'm1',
+        role: 'assistant',
+        content: 'Boss, Sprint 1 wraps up tomorrow. Ready to ship?',
+        createdAt: DateTime(2026, 12, 23, 10, 0),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: AiChatSheet(
+          aiStore: aiStore,
+          onClose: () {},
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    await tester.tap(find.text('Boss, Sprint 1 wraps up tomorrow. Ready to ship?'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Share'), findsOneWidget);
+    expect(find.text('Copy Message'), findsOneWidget);
+    expect(find.text('Save to Notes'), findsOneWidget);
+    expect(find.text('Select Messages'), findsOneWidget);
+
+    await tester.tap(find.text('Select Messages'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.byTooltip('Share selected'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    aiStore.dispose();
+  });
 }

@@ -537,4 +537,49 @@ void main() {
     expect(res.proposedActions[0].summary, contains('bill client 20'));
     expect(res.proposedActions[1].type, AiActionType.recordIncome);
   });
+
+  test('maps propose_manage_note to AiActionType.manageNote', () async {
+    final mockClient = MockClient((_) async {
+      final payload = {
+        'candidates': [
+          {
+            'content': {
+              'parts': [
+                {'text': 'Ready to save that note for you, Boss.'},
+                {
+                  'functionCall': {
+                    'name': 'propose_manage_note',
+                    'args': {
+                      'operation': 'create',
+                      'title': 'Server Renewal Reminder',
+                      'content': 'Check DigitalOcean droplet quota before Friday.',
+                      'folder_name': 'Infra',
+                      'tags': 'server, reminder',
+                      'checklist_items': ['Check CPU', 'Verify backup'],
+                      'is_pinned': true,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      };
+      return http.Response(jsonEncode(payload), 200);
+    });
+
+    final service = GeminiClientService(httpClient: mockClient);
+    final res = await service.sendTurn(
+      apiKey: 'test-key',
+      model: 'gemini-2.5-flash',
+      erpContext: '',
+      history: const [],
+      userMessage: 'Save a note about checking server quota',
+    );
+
+    expect(res.proposedActions.length, 1);
+    expect(res.proposedActions.first.type, AiActionType.manageNote);
+    expect(res.proposedActions.first.title, contains('Server Renewal Reminder'));
+    expect(res.proposedActions.first.summary, 'Folder: Infra');
+  });
 }

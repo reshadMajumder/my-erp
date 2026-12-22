@@ -16,6 +16,8 @@ class SchemaMigrationService {
     ('005_ai_memories', 'assets/migrations/005_ai_memories.sql'),
     ('006_project_extra_costs', 'assets/migrations/006_project_extra_costs.sql'),
     ('007_expenses_and_salary', 'assets/migrations/007_expenses_and_salary.sql'),
+    ('008_emi_assets', 'assets/migrations/008_emi_assets.sql'),
+    ('009_notes', 'assets/migrations/009_notes.sql'),
   ];
 
   Future<List<String>> ensureMigrated() async {

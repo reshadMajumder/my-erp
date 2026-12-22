@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_erp/domain/models/ai_models.dart';
 import 'package:my_erp/domain/models/app_settings.dart';
 import 'package:my_erp/domain/models/project.dart';
+import 'package:my_erp/domain/models/user_note.dart';
 import 'package:my_erp/domain/use_cases/erp_context_builder.dart';
 
 void main() {
@@ -125,5 +126,55 @@ void main() {
     expect(ctx, contains('baseBudget=5000.0 | extraCosts=2000.0 | totalBudget=7000.0 USD'));
     expect(ctx, contains('extra_cost_id=ec1 | "AI Chatbot Integration" [feature_request] = 2000.0 USD'));
     expect(ctx, contains('notes="Approved via WhatsApp"'));
+  });
+
+  test('ErpContextBuilder includes user notes, folders, tags, reminders, and checklists for AI access', () {
+    const builder = ErpContextBuilder();
+    final now = DateTime(2026, 12, 23, 9, 0);
+    final folders = [
+      NoteFolder(id: 'f1', name: 'Clients', createdAt: now),
+    ];
+    final notes = [
+      UserNote(
+        id: 'n1',
+        folderId: 'f1',
+        folderName: 'Clients',
+        title: 'Acme DNS & Credentials Reminder',
+        content: 'Switch nameservers after client approves staging.',
+        checklist: const [
+          NoteChecklistItem(id: 'c1', text: 'Verify SSL', isChecked: true),
+          NoteChecklistItem(id: 'c2', text: 'Point A record', isChecked: false),
+        ],
+        tags: const ['acme', 'dns'],
+        isPinned: true,
+        isFavorite: true,
+        reminderAt: DateTime(2026, 12, 26, 14, 0),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
+
+    final ctx = builder.build(
+      now: now,
+      settings: const AppSettings(agencyName: 'Test Studio', defaultCurrency: 'USD'),
+      clients: const [],
+      projects: const [],
+      projectFinancials: const {},
+      sprints: const [],
+      teamMembers: const [],
+      infraAssets: const [],
+      alerts: const [],
+      selfTasks: const [],
+      notes: notes,
+      noteFolders: folders,
+    );
+
+    expect(ctx, contains('USER NOTES & SAVED INFORMATION (1):'));
+    expect(ctx, contains('Folders: Clients'));
+    expect(ctx, contains('[Pinned] [Favorite] title="Acme DNS & Credentials Reminder"'));
+    expect(ctx, contains('folder="Clients"'));
+    expect(ctx, contains('tags=#acme,#dns'));
+    expect(ctx, contains('Switch nameservers after client approves staging.'));
+    expect(ctx, contains('[x] Verify SSL; [ ] Point A record'));
   });
 }

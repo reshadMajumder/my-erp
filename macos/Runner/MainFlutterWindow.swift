@@ -104,8 +104,52 @@ private final class NativeTtsHandler: NSObject, AVSpeechSynthesizerDelegate, AVA
   }
 }
 
+private final class NativeShareHandler: NSObject, @unchecked Sendable {
+  private weak var window: NSWindow?
+  private let channel: FlutterMethodChannel
+
+  init(window: NSWindow, channel: FlutterMethodChannel) {
+    self.window = window
+    self.channel = channel
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result: result)
+    }
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "shareText":
+      guard let args = call.arguments as? [String: Any],
+            let text = args["text"] as? String else {
+        result(false)
+        return
+      }
+      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if trimmed.isEmpty {
+        result(false)
+        return
+      }
+      DispatchQueue.main.async { [weak self] in
+        guard let view = self?.window?.contentView else {
+          result(false)
+          return
+        }
+        let picker = NSSharingServicePicker(items: [trimmed])
+        let bounds = view.bounds
+        let anchor = NSRect(x: bounds.midX - 1, y: bounds.midY, width: 2, height: 2)
+        picker.show(relativeTo: anchor, of: view, preferredEdge: .minY)
+        result(true)
+      }
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+}
+
 class MainFlutterWindow: NSWindow {
   private var ttsHandler: NativeTtsHandler?
+  private var shareHandler: NativeShareHandler?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -132,6 +176,12 @@ class MainFlutterWindow: NSWindow {
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     self.ttsHandler = NativeTtsHandler(channel: ttsChannel)
+
+    let shareChannel = FlutterMethodChannel(
+      name: "com.myerp/share",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    self.shareHandler = NativeShareHandler(window: self, channel: shareChannel)
 
     super.awakeFromNib()
   }

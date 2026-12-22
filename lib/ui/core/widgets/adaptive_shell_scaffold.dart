@@ -56,6 +56,18 @@ const List<NavDestinationItem> kPrimaryNavItems = [
     selectedIcon: Icons.dns_rounded,
     route: '/infra',
   ),
+  NavDestinationItem(
+    label: 'Notes',
+    icon: Icons.sticky_note_2_outlined,
+    selectedIcon: Icons.sticky_note_2_rounded,
+    route: '/notes',
+  ),
+  NavDestinationItem(
+    label: 'EMI Assets',
+    icon: Icons.credit_score_outlined,
+    selectedIcon: Icons.credit_score_rounded,
+    route: '/emi',
+  ),
 ];
 
 class AdaptiveShellScaffold extends StatelessWidget {
@@ -103,6 +115,8 @@ class AdaptiveShellScaffold extends StatelessWidget {
       LogicalKeyboardKey.digit4,
       LogicalKeyboardKey.digit5,
       LogicalKeyboardKey.digit6,
+      LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8,
     ];
     return {
       for (var i = 0; i < digitKeys.length && i < kPrimaryNavItems.length; i++)
@@ -211,19 +225,32 @@ class AdaptiveShellScaffold extends StatelessWidget {
               ),
               body: Row(
                 children: [
-                  NavigationRail(
-                    selectedIndex: selectedIndex,
-                    onDestinationSelected: _onSelectBranch,
-                    labelType: NavigationRailLabelType.all,
-                    destinations: kPrimaryNavItems
-                        .map(
-                          (item) => NavigationRailDestination(
-                            icon: Icon(item.icon),
-                            selectedIcon: Icon(item.selectedIcon),
-                            label: Text(item.label),
+                  LayoutBuilder(
+                    builder: (context, railConstraints) {
+                      return SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: railConstraints.maxHeight,
                           ),
-                        )
-                        .toList(),
+                          child: IntrinsicHeight(
+                            child: NavigationRail(
+                              selectedIndex: selectedIndex,
+                              onDestinationSelected: _onSelectBranch,
+                              labelType: NavigationRailLabelType.all,
+                              destinations: kPrimaryNavItems
+                                  .map(
+                                    (item) => NavigationRailDestination(
+                                      icon: Icon(item.icon),
+                                      selectedIcon: Icon(item.selectedIcon),
+                                      label: Text(item.label),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   const VerticalDivider(width: 1),
                   Expanded(child: navigationShell),
@@ -280,7 +307,7 @@ class AdaptiveShellScaffold extends StatelessWidget {
                       ),
                     ),
                     const Divider(),
-                    for (var i = 0; i < kPrimaryNavItems.length; i++)
+                    for (var i = 0; i < 7 && i < kPrimaryNavItems.length; i++)
                       ListTile(
                         leading: Icon(
                           selectedIndex == i
@@ -294,6 +321,35 @@ class AdaptiveShellScaffold extends StatelessWidget {
                           _onSelectBranch(i);
                         },
                       ),
+                    if (kPrimaryNavItems.length > 7) ...[
+                      const Divider(),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+                        child: Text(
+                          'INDEPENDENT',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            letterSpacing: 0.9,
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurfaceVariant
+                                .withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ),
+                      for (var i = 7; i < kPrimaryNavItems.length; i++)
+                        ListTile(
+                          leading: Icon(
+                            selectedIndex == i
+                                ? kPrimaryNavItems[i].selectedIcon
+                                : kPrimaryNavItems[i].icon,
+                          ),
+                          title: Text(kPrimaryNavItems[i].label),
+                          selected: selectedIndex == i,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            _onSelectBranch(i);
+                          },
+                        ),
+                    ],
                     const Divider(),
                     ListTile(
                       leading: const Icon(Icons.notifications_outlined),
@@ -428,13 +484,36 @@ class _DesktopSidebar extends StatelessWidget {
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   children: [
-                    for (var i = 0; i < kPrimaryNavItems.length; i++)
+                    for (var i = 0; i < 7 && i < kPrimaryNavItems.length; i++)
                       _SidebarTile(
                         item: kPrimaryNavItems[i],
                         selected: selectedIndex == i,
                         shortcutHint: '$modPrefix${i + 1}',
                         onTap: () => onSelectBranch(i),
                       ),
+                    if (kPrimaryNavItems.length > 7) ...[
+                      const SizedBox(height: 10),
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                        child: Text(
+                          'INDEPENDENT',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            letterSpacing: 0.9,
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurfaceVariant
+                                .withValues(alpha: 0.65),
+                          ),
+                        ),
+                      ),
+                      for (var i = 7; i < kPrimaryNavItems.length; i++)
+                        _SidebarTile(
+                          item: kPrimaryNavItems[i],
+                          selected: selectedIndex == i,
+                          shortcutHint: '$modPrefix${i + 1}',
+                          onTap: () => onSelectBranch(i),
+                        ),
+                    ],
                     const SizedBox(height: 12),
                     const Divider(height: 1),
                     const SizedBox(height: 12),

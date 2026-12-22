@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_erp/core/config/env_config.dart';
 import 'package:my_erp/domain/models/app_settings.dart';
 import 'package:my_erp/domain/models/client.dart';
+import 'package:my_erp/domain/models/emi_asset.dart';
 import 'package:my_erp/domain/models/expense.dart';
 import 'package:my_erp/domain/models/infra_asset.dart';
 import 'package:my_erp/domain/models/payment.dart';
@@ -10,6 +11,7 @@ import 'package:my_erp/domain/models/project.dart';
 import 'package:my_erp/domain/models/reminder.dart';
 import 'package:my_erp/domain/models/sprint.dart';
 import 'package:my_erp/domain/models/team.dart';
+import 'package:my_erp/domain/models/user_note.dart';
 import 'package:my_erp/ui/core/erp_store.dart';
 import 'package:my_erp/ui/core/routing/app_router.dart';
 import 'package:my_erp/ui/core/theme/app_theme.dart';
@@ -17,7 +19,9 @@ import 'package:my_erp/ui/core/widgets/animated_splash_view.dart';
 import 'package:my_erp/ui/core/widgets/brand_logo.dart';
 import 'package:my_erp/ui/features/auth/login_view.dart';
 import 'package:my_erp/ui/features/auth/super_user_setup_view.dart';
+import 'package:my_erp/ui/features/emi/emi_assets_view.dart';
 import 'package:my_erp/ui/features/finance/finance_view.dart';
+import 'package:my_erp/ui/features/notes/notes_view.dart';
 import 'package:my_erp/ui/features/projects/project_detail_view.dart';
 import 'package:my_erp/ui/features/projects/projects_view.dart';
 import 'package:my_erp/ui/features/reminders/reminders_view.dart';
@@ -251,6 +255,76 @@ ErpStore _makePopulatedStore() {
       updatedAt: now,
     ),
   };
+  final laptopFirstEmi = DateTime(today.year, today.month - 4, 15);
+  store.emiAssets = [
+    EmiAsset(
+      id: 'emi-1',
+      name: 'MacBook Air M3',
+      category: EmiAssetCategory.laptop,
+      vendorOrLender: 'City Bank',
+      purchaseDate: DateTime(today.year, today.month - 5, 15),
+      totalPrice: 1200,
+      downPayment: 0,
+      totalInstallments: 12,
+      monthlyEmi: 100,
+      currency: 'USD',
+      firstEmiDate: laptopFirstEmi,
+      createdAt: now,
+      updatedAt: now,
+    ),
+  ];
+  store.emiInstallments = [
+    for (var i = 1; i <= 12; i++)
+      EmiInstallment(
+        id: 'emi-1-$i',
+        emiAssetId: 'emi-1',
+        installmentNumber: i,
+        dueDate: DateTime(laptopFirstEmi.year, laptopFirstEmi.month + (i - 1), 15),
+        amount: 100,
+        status: i <= 4
+            ? EmiInstallmentStatus.paid
+            : EmiInstallmentStatus.pending,
+        paidAt: i <= 4
+            ? DateTime(laptopFirstEmi.year, laptopFirstEmi.month + (i - 1), 15)
+            : null,
+        createdAt: now,
+      ),
+  ];
+  store.noteFolders = [
+    NoteFolder(id: 'nf1', name: 'Clients', createdAt: now),
+    NoteFolder(id: 'nf2', name: 'Personal', createdAt: now),
+  ];
+  store.notes = [
+    UserNote(
+      id: 'n1',
+      folderId: 'nf1',
+      folderName: 'Clients',
+      title: 'Acme Launch Checklist',
+      content: 'Double-check Stripe webhook keys and DNS records.',
+      checklist: const [
+        NoteChecklistItem(id: 'nc1', text: 'Verify SSL', isChecked: true),
+        NoteChecklistItem(id: 'nc2', text: 'Send handover doc', isChecked: false),
+      ],
+      tags: const ['acme', 'launch'],
+      colorKey: NoteColorKey.cream,
+      isPinned: true,
+      isFavorite: true,
+      reminderAt: now.add(const Duration(days: 2)),
+      createdAt: now,
+      updatedAt: now,
+    ),
+    UserNote(
+      id: 'n2',
+      folderId: 'nf2',
+      folderName: 'Personal',
+      title: 'Q1 Learning Plan',
+      content: 'Review Postgres indexing and SwiftUI basics.',
+      tags: const ['growth'],
+      colorKey: NoteColorKey.mint,
+      createdAt: now,
+      updatedAt: now,
+    ),
+  ];
   store.recomputeDerivedForTest();
   return store;
 }
@@ -278,6 +352,8 @@ void main() {
         '/finance',
         '/team',
         '/infra',
+        '/notes',
+        '/emi',
       ]) {
         router.go(route);
         await tester.pump();
@@ -584,6 +660,88 @@ void main() {
       expect(find.text('Completed'), findsOneWidget);
       expect(find.text('Add a goal & press Enter...'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'Sprints tab at $size');
+    }
+
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+    store.dispose();
+  });
+
+  testWidgets(
+      'EmiAssetsView renders independent banner, summary tiles, Pay EMI action, and schedule across breakpoints',
+      (tester) async {
+    final store = _makePopulatedStore();
+    for (final size in const [
+      Size(360, 800),
+      Size(390, 844),
+      Size(1280, 800),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: EmiAssetsView(key: ValueKey(size), store: store),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(
+        find.textContaining('Independent EMI Tracker'),
+        findsOneWidget,
+      );
+      expect(find.text('Monthly EMI'), findsOneWidget);
+      expect(find.text('Total Paid'), findsOneWidget);
+      expect(find.text('Total Remaining'), findsOneWidget);
+      expect(find.text('Asset Value'), findsOneWidget);
+      expect(find.text('MacBook Air M3'), findsOneWidget);
+      expect(find.text('Pay EMI #5'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'EmiAssetsView at $size');
+
+      // Expand schedule and ensure zero overflow
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Schedule (4/12)'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('EMI #12'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'Expanded schedule at $size');
+    }
+
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+    store.dispose();
+  });
+
+  testWidgets(
+      'NotesView renders Samsung Notes layout, folders, pinned section & grid/list toggle across breakpoints',
+      (tester) async {
+    final store = _makePopulatedStore();
+    for (final size in const [
+      Size(360, 800),
+      Size(390, 844),
+      Size(1280, 800),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: NotesView(key: ValueKey(size), store: store),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('All notes'), findsWidgets);
+      expect(find.text('Pinned'), findsOneWidget);
+      expect(find.text('Acme Launch Checklist'), findsOneWidget);
+      expect(find.text('Q1 Learning Plan'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'NotesView grid at $size');
+
+      await tester.tap(find.byTooltip('List view'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull, reason: 'NotesView list at $size');
     }
 
     tester.view.resetPhysicalSize();

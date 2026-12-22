@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/utils/formatters.dart';
+import '../../../data/services/share_service.dart';
 import '../../../domain/models/ai_models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/status_badge.dart';
@@ -22,6 +23,22 @@ class ProposalPreviewCard extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Proposal copied cleanly — ready to send!'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _share(BuildContext context) async {
+    final outcome = await ShareService.shareText(
+      proposal.toPlainText(),
+      subject: proposal.title,
+    );
+    if (outcome == ShareOutcome.copiedFallback && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Proposal copied — ready to paste in WhatsApp or Messenger!',
+          ),
         ),
       );
     }
@@ -155,6 +172,11 @@ class ProposalPreviewCard extends StatelessWidget {
                   onPressed: () => _copy(context),
                   icon: const Icon(Icons.copy_rounded, size: 15),
                   label: const Text('Copy Proposal'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _share(context),
+                  icon: const Icon(Icons.share_rounded, size: 15),
+                  label: const Text('Share'),
                 ),
                 FilledButton.tonalIcon(
                   onPressed: onConvertToErp,

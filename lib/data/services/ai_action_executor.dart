@@ -6,6 +6,7 @@ import '../../domain/models/payment.dart';
 import '../../domain/models/project.dart';
 import '../../domain/models/sprint.dart';
 import '../../domain/models/team.dart';
+import '../../domain/models/user_note.dart';
 import '../../domain/use_cases/sprint_rebalance_use_case.dart';
 import '../../ui/core/erp_store.dart';
 import '../repositories/ai_repository.dart';
@@ -606,6 +607,82 @@ class AiActionExecutor {
           notes: p['notes']?.toString(),
         );
         return 'Recorded income "$title" ($amount $currency)';
+
+      case AiActionType.manageNote:
+        final op = p['operation']?.toString() ?? 'create';
+        if (op == 'delete') {
+          final nid = p['note_id']?.toString().trim();
+          if (nid == null || nid.isEmpty) {
+            throw StateError('Note ID missing.');
+          }
+          await store.noteRepo.deleteNote(nid);
+          return 'Deleted note';
+        }
+        String? resolvedFolderId;
+        final folderName = p['folder_name']?.toString().trim();
+        if (folderName != null && folderName.isNotEmpty) {
+          final existingFolder = store.noteFolders
+              .where((f) => f.name.toLowerCase() == folderName.toLowerCase())
+              .firstOrNull;
+          if (existingFolder != null) {
+            resolvedFolderId = existingFolder.id;
+          } else {
+            final createdFolder =
+                await store.noteRepo.createFolder(name: folderName);
+            resolvedFolderId = createdFolder.id;
+          }
+        }
+        final rawChecklist = p['checklist_items'];
+        final checklist = rawChecklist is List
+            ? [
+                for (var i = 0; i < rawChecklist.length; i++)
+                  NoteChecklistItem(
+                    id: 'ai_${DateTime.now().microsecondsSinceEpoch}_$i',
+                    text: rawChecklist[i].toString().trim(),
+                  ),
+              ].where((c) => c.text.isNotEmpty).toList()
+            : const <NoteChecklistItem>[];
+        final tags = UserNote.parseTags(p['tags']?.toString() ?? '');
+        final rawRem = p['reminder_at']?.toString().trim();
+        final reminderAt =
+            rawRem != null && rawRem.isNotEmpty ? DateTime.tryParse(rawRem) : null;
+
+        if (op == 'update') {
+          final nid = p['note_id']?.toString().trim();
+          final existing = store.notes.where((n) => n.id == nid).firstOrNull;
+          if (existing == null) {
+            throw StateError('Note not found for update.');
+          }
+          await store.noteRepo.updateNote(
+            id: existing.id,
+            folderId: resolvedFolderId ?? existing.folderId,
+            title: p['title']?.toString() ?? existing.title,
+            content: p['content']?.toString() ?? existing.content,
+            checklist: checklist.isNotEmpty ? checklist : existing.checklist,
+            tags: tags.isNotEmpty ? tags : existing.tags,
+            colorKey: existing.colorKey,
+            isPinned: p['is_pinned'] is bool
+                ? p['is_pinned'] as bool
+                : existing.isPinned,
+            isFavorite: p['is_favorite'] is bool
+                ? p['is_favorite'] as bool
+                : existing.isFavorite,
+            reminderAt: reminderAt ?? existing.reminderAt,
+          );
+          return 'Updated note "${p['title'] ?? existing.displayTitle}"';
+        }
+
+        final created = await store.noteRepo.createNote(
+          folderId: resolvedFolderId,
+          title: p['title']?.toString() ?? '',
+          content: p['content']?.toString() ?? '',
+          checklist: checklist,
+          tags: tags,
+          isPinned: p['is_pinned'] == true,
+          isFavorite: p['is_favorite'] == true,
+          reminderAt: reminderAt,
+        );
+        return 'Saved note "${created.displayTitle}"';
 
       case AiActionType.scheduleAiTask:
         final rawTrigger = p['trigger_at']?.toString() ?? '';

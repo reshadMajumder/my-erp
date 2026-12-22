@@ -6,8 +6,10 @@ import '../../core/config/env_config.dart';
 import '../../core/utils/db_parsers.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/client_repository.dart';
+import '../../data/repositories/emi_repository.dart';
 import '../../data/repositories/expense_repository.dart';
 import '../../data/repositories/infra_repository.dart';
+import '../../data/repositories/note_repository.dart';
 import '../../data/repositories/payment_repository.dart';
 import '../../data/repositories/project_repository.dart';
 import '../../data/repositories/reminder_repository.dart';
@@ -22,6 +24,7 @@ import '../../data/services/schema_migration_service.dart';
 import '../../domain/models/app_settings.dart';
 import '../../domain/models/app_user.dart';
 import '../../domain/models/client.dart';
+import '../../domain/models/emi_asset.dart';
 import '../../domain/models/expense.dart';
 import '../../domain/models/infra_asset.dart';
 import '../../domain/models/payment.dart';
@@ -29,8 +32,10 @@ import '../../domain/models/project.dart';
 import '../../domain/models/reminder.dart';
 import '../../domain/models/sprint.dart';
 import '../../domain/models/team.dart';
+import '../../domain/models/user_note.dart';
 import '../../domain/use_cases/commission_calculator_use_case.dart';
 import '../../domain/use_cases/dashboard_analytics_use_case.dart';
+import '../../domain/use_cases/emi_calculator_use_case.dart';
 import '../../domain/use_cases/reminder_engine_use_case.dart';
 import '../../domain/use_cases/sprint_delay_use_case.dart';
 import 'ai_manager_store.dart';
@@ -61,6 +66,7 @@ class ErpStore extends ChangeNotifier {
   final ReminderEngineUseCase reminderUseCase = const ReminderEngineUseCase();
   final DashboardAnalyticsUseCase analyticsUseCase =
       const DashboardAnalyticsUseCase();
+  final EmiCalculatorUseCase emiUseCase = const EmiCalculatorUseCase();
 
   ConnectionStatus _status = ConnectionStatus.initializing;
   ConnectionStatus get status => _status;
@@ -103,6 +109,8 @@ class ErpStore extends ChangeNotifier {
   late TeamRepository teamRepo;
   late InfraRepository infraRepo;
   late ExpenseRepository expenseRepo;
+  late EmiRepository emiRepo;
+  late NoteRepository noteRepo;
   late ReminderRepository reminderRepo;
 
   // Cached agency snapshot
@@ -119,6 +127,16 @@ class ErpStore extends ChangeNotifier {
   List<ExpenseEntry> expenses = const [];
   List<IncomeEntry> incomes = const [];
   Map<String, ReminderState> reminderStates = const {};
+
+  // Independent EMI Tracker snapshot (strictly isolated from main ERP calculations)
+  List<EmiAsset> emiAssets = const [];
+  List<EmiInstallment> emiInstallments = const [];
+  List<EmiAssetSummary> emiSummaries = const [];
+  EmiPortfolioSummary emiPortfolio = EmiPortfolioSummary.empty;
+
+  // Samsung Notes–style user notes (available to AI context, isolated from financials)
+  List<NoteFolder> noteFolders = const [];
+  List<UserNote> notes = const [];
 
   // Derived computations
   Map<String, ProjectFinancials> projectFinancials = const {};
@@ -202,6 +220,8 @@ class ErpStore extends ChangeNotifier {
       teamRepo = TeamRepository(nextDb);
       infraRepo = InfraRepository(nextDb);
       expenseRepo = ExpenseRepository(nextDb);
+      emiRepo = EmiRepository(nextDb);
+      noteRepo = NoteRepository(nextDb);
       reminderRepo = ReminderRepository(nextDb);
 
       await previousDb?.close();
@@ -435,6 +455,10 @@ class ErpStore extends ChangeNotifier {
         expenseRepo.getAllExpenses(),
         expenseRepo.getAllIncomes(),
         reminderRepo.getReminderStates(),
+        emiRepo.getAllAssets(),
+        emiRepo.getAllInstallments(),
+        noteRepo.getFolders(),
+        noteRepo.getAllNotes(),
       ]);
 
       settings = results[0] as AppSettings;
@@ -450,6 +474,10 @@ class ErpStore extends ChangeNotifier {
       expenses = results[10] as List<ExpenseEntry>;
       incomes = results[11] as List<IncomeEntry>;
       reminderStates = results[12] as Map<String, ReminderState>;
+      emiAssets = results[13] as List<EmiAsset>;
+      emiInstallments = results[14] as List<EmiInstallment>;
+      noteFolders = results[15] as List<NoteFolder>;
+      notes = results[16] as List<UserNote>;
 
       _recomputeDerived();
       _dataError = null;
@@ -521,6 +549,16 @@ class ErpStore extends ChangeNotifier {
       alerts: alerts,
       expenses: expenses,
       incomes: incomes,
+    );
+
+    // Strictly independent EMI calculations — never feed into ERP KPIs, cash flow, or alerts.
+    final computedEmi = emiAssets
+        .map((a) => emiUseCase.summarizeAsset(a, emiInstallments, now: now))
+        .toList();
+    emiSummaries = computedEmi;
+    emiPortfolio = emiUseCase.summarizePortfolio(
+      computedEmi,
+      defaultCurrency: settings.defaultCurrency,
     );
   }
 

@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 import '../../features/ai_manager/floating_chat_bubble.dart';
 import '../../features/clients/clients_view.dart';
 import '../../features/dashboard/dashboard_view.dart';
+import '../../features/emi/emi_assets_view.dart';
 import '../../features/finance/finance_view.dart';
 import '../../features/infra/infra_view.dart';
+import '../../features/notes/notes_view.dart';
 import '../../features/projects/project_detail_view.dart';
 import '../../features/projects/projects_view.dart';
 import '../../features/reminders/reminders_view.dart';
@@ -133,6 +135,22 @@ GoRouter buildAppRouter(ErpStore store) {
               GoRoute(
                 path: '/infra',
                 builder: (context, state) => InfraView(store: store),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/notes',
+                builder: (context, state) => NotesView(store: store),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/emi',
+                builder: (context, state) => EmiAssetsView(store: store),
               ),
             ],
           ),

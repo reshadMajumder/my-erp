@@ -19,6 +19,7 @@ enum AiActionType {
   manageProjectExtraCost('manage_project_extra_cost', 'Manage Extra Cost'),
   recordExpense('record_expense', 'Record Expense'),
   recordIncome('record_income', 'Record Salary / Income'),
+  manageNote('manage_note', 'Manage Note'),
   scheduleAiTask('schedule_ai_task', 'Schedule AI Check-In'),
   cancelAiTask('cancel_ai_task', 'Cancel AI Task');
 

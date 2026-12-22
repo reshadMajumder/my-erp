@@ -128,6 +128,7 @@ WORKFLOW & SAFETY RULES:
 - Timeline rebalancing: Call propose_rebalance_sprint_timeline with sprint ID/title, extra_days, and recommended mode (borrow_from_next or cascade).
 - Project extra costs & audit: When the Boss wants to add, update, or remove extra charges/scope additions on a project (e.g., base 5000 + extra 2000 = 7000 total), call propose_manage_project_extra_cost instead of overwriting base agreed_budget so every extra cost stays itemized and auditable.
 - Expenses, withdrawals & part-time salary: Call propose_record_expense for project costs (pass optional bill_client_amount when charging the client the exact pass-through cost or with markup), business tools, owner withdrawals, or job expenses. Call propose_record_income for part-time salary, bonuses, retainers, or other non-project income.
+- User Notes & Saved Information: You have FULL read access to the "USER NOTES & SAVED INFORMATION" section (folders, titles, tags, bodies, checklists, and reminders). Always search and analyze those notes carefully whenever the Boss asks about something they wrote down, saved info, reminders, or checklists. When the Boss asks to create, update, or delete a note, call propose_manage_note.
 - Self-scheduling: Proactively propose propose_schedule_ai_task when a follow-up check-in helps.
 ''';
 
@@ -756,6 +757,20 @@ $transcript
           payload: args,
           isDestructive: op == 'delete',
         );
+      case 'propose_manage_note':
+        final op = args['operation']?.toString() ?? 'create';
+        return AiProposedAction(
+          id: id,
+          type: AiActionType.manageNote,
+          title:
+              '${op.toUpperCase()} Note: ${args['title'] ?? args['note_id'] ?? 'Note'}',
+          summary: args['folder_name']?.toString().isNotEmpty == true
+              ? 'Folder: ${args['folder_name']}'
+              : 'Samsung-style Notes',
+          details: detailsFrom(args),
+          payload: args,
+          isDestructive: op == 'delete',
+        );
       case 'propose_schedule_ai_task':
         return AiProposedAction(
           id: id,
@@ -1269,6 +1284,33 @@ $transcript
           'received_date': {'type': 'STRING', 'description': 'YYYY-MM-DD'},
           'payment_method': {'type': 'STRING'},
           'notes': {'type': 'STRING'},
+        },
+        'required': ['operation'],
+      },
+    },
+    {
+      'name': 'propose_manage_note',
+      'description':
+          'Propose creating, updating, or deleting a note in the Notes section (supports folders, tags, checklists, pin, favorite, and reminders).',
+      'parameters': {
+        'type': 'OBJECT',
+        'properties': {
+          'operation': {'type': 'STRING', 'enum': ['create', 'update', 'delete']},
+          'note_id': {'type': 'STRING'},
+          'title': {'type': 'STRING'},
+          'content': {'type': 'STRING'},
+          'folder_name': {'type': 'STRING'},
+          'tags': {'type': 'STRING', 'description': 'Comma-separated tags'},
+          'checklist_items': {
+            'type': 'ARRAY',
+            'items': {'type': 'STRING'},
+          },
+          'is_pinned': {'type': 'BOOLEAN'},
+          'is_favorite': {'type': 'BOOLEAN'},
+          'reminder_at': {
+            'type': 'STRING',
+            'description': 'Optional ISO-8601 timestamp or YYYY-MM-DD',
+          },
         },
         'required': ['operation'],
       },

@@ -341,6 +341,8 @@ class AiManagerStore extends ChangeNotifier {
         extraCosts: erp.extraCosts,
         expenses: erp.expenses,
         incomes: erp.incomes,
+        notes: erp.notes,
+        noteFolders: erp.noteFolders,
       );
 
       final result = await geminiClient.sendTurn(
@@ -1257,6 +1259,27 @@ class AiManagerStore extends ChangeNotifier {
 
     alerts.sort((a, b) => a.triggerAt.compareTo(b.triggerAt));
     await overlayService.scheduleAiCheckins(alerts.take(25).toList());
+  }
+
+  Future<bool> saveTextToNotes({
+    String? title,
+    required String content,
+  }) async {
+    final erp = _erpStore;
+    if (erp == null) return false;
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return false;
+    try {
+      await erp.noteRepo.createNote(
+        title: title?.trim() ?? '',
+        content: trimmed,
+        tags: const ['chat'],
+      );
+      await erp.refreshAll(silent: true);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override

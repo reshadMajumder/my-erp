@@ -89,6 +89,38 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         configureTtsChannel(flutterEngine)
         configureOverlayChannel(flutterEngine)
+        configureShareChannel(flutterEngine)
+    }
+
+    private fun configureShareChannel(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.myerp/share")
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "shareText" -> {
+                    val text = (call.argument<String>("text") ?: "").trim()
+                    if (text.isEmpty()) {
+                        result.success(false)
+                    } else {
+                        try {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                                val subject = call.argument<String>("subject")?.trim()
+                                if (!subject.isNullOrEmpty()) {
+                                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                                }
+                            }
+                            val chooser = Intent.createChooser(sendIntent, "Share via")
+                            startActivity(chooser)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun configureOverlayChannel(flutterEngine: FlutterEngine) {

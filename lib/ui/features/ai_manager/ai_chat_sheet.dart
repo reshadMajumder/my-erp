@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/utils/ai_text_formatter.dart';
 import '../../../core/utils/db_parsers.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../data/services/share_service.dart';
 import '../../../domain/models/ai_models.dart';
 import '../../core/ai_manager_store.dart';
 import '../../core/theme/app_theme.dart';
@@ -40,6 +42,7 @@ enum _AiSheetTab { chat, tasks, memory }
 
 enum _MenuAction {
   newProjectForm,
+  shareChat,
   checkIn,
   memory,
   tasks,
@@ -52,10 +55,13 @@ class _AiChatSheetState extends State<AiChatSheet> with WidgetsBindingObserver {
   final _inputCtrl = TextEditingController();
   final _inputFocusNode = FocusNode();
   final _scrollCtrl = ScrollController();
+  final Set<String> _selectedMessageIds = <String>{};
   _AiSheetTab _activeTab = _AiSheetTab.chat;
   bool _hasText = false;
   int _lastMessageCount = 0;
   double _lastBottomInset = 0;
+
+  bool get _isSelectionMode => _selectedMessageIds.isNotEmpty;
 
   @override
   void initState() {
@@ -237,6 +243,187 @@ class _AiChatSheetState extends State<AiChatSheet> with WidgetsBindingObserver {
     }
   }
 
+  String _plainMessageText(AiChatMessage msg) {
+    final base = msg.isUser ? msg.content.trim() : cleanAiReplyText(msg.content).trim();
+    if (msg.proposal != null) {
+      return '$base\n\n${msg.proposal!.toPlainText()}'.trim();
+    }
+    return base;
+  }
+
+  String _formatSelectedForShare(List<AiChatMessage> allMessages) {
+    final selected =
+        allMessages.where((m) => _selectedMessageIds.contains(m.id)).toList();
+    if (selected.isEmpty) return '';
+    if (selected.length == 1) return _plainMessageText(selected.first);
+    return selected
+        .map((m) =>
+            '${m.isUser ? 'You' : 'AI Chief of Staff'}: ${_plainMessageText(m)}')
+        .join('\n\n');
+  }
+
+  String _formatRecentChatForShare(List<AiChatMessage> allMessages) {
+    final recent = allMessages.length > 20
+        ? allMessages.sublist(allMessages.length - 20)
+        : allMessages;
+    return recent
+        .map((m) =>
+            '${m.isUser ? 'You' : 'AI Chief of Staff'}: ${_plainMessageText(m)}')
+        .join('\n\n');
+  }
+
+  Future<void> _shareText(String text, {String? subject}) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    final outcome = await ShareService.shareText(trimmed, subject: subject);
+    if (outcome == ShareOutcome.copiedFallback && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Copied to clipboard — ready to paste in WhatsApp or Messenger!',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _copyText(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: trimmed));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Message copied to clipboard.')),
+      );
+    }
+  }
+
+  Future<void> _saveTextToNotes(String text, {String? suggestedTitle}) async {
+    final ok = await widget.aiStore.saveTextToNotes(
+      title: suggestedTitle,
+      content: text,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Saved to Notes!'
+              : 'Could not save note right now — connect to Neon DB first.',
+        ),
+      ),
+    );
+  }
+
+  void _toggleSelectMessage(String id) {
+    setState(() {
+      if (_selectedMessageIds.contains(id)) {
+        _selectedMessageIds.remove(id);
+      } else {
+        _selectedMessageIds.add(id);
+      }
+    });
+  }
+
+  Future<void> _showMessageOptionsSheet(AiChatMessage msg) async {
+    final text = _plainMessageText(msg);
+    final isSpeaking = widget.aiStore.speakingMessageId == msg.id;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx)
+                    .colorScheme
+                    .surfaceContainerHighest
+                    .withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.share_rounded),
+              title: const Text(
+                'Share',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('WhatsApp, Messenger, Email, or other apps'),
+              onTap: () => Navigator.pop(ctx, 'share'),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.copy_rounded),
+              title: const Text('Copy Message'),
+              onTap: () => Navigator.pop(ctx, 'copy'),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.note_add_outlined),
+              title: const Text('Save to Notes'),
+              onTap: () => Navigator.pop(ctx, 'note'),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.checklist_rounded),
+              title: const Text('Select Messages'),
+              onTap: () => Navigator.pop(ctx, 'select'),
+            ),
+            if (!msg.isUser)
+              ListTile(
+                dense: true,
+                leading: Icon(
+                  isSpeaking
+                      ? Icons.stop_circle_outlined
+                      : Icons.volume_up_outlined,
+                ),
+                title: Text(isSpeaking ? 'Stop Speaking' : 'Listen'),
+                onTap: () => Navigator.pop(ctx, 'speak'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'share':
+        await _shareText(text, subject: 'AI Chief of Staff');
+        break;
+      case 'copy':
+        await _copyText(text);
+        break;
+      case 'note':
+        await _saveTextToNotes(
+          text,
+          suggestedTitle: msg.proposal?.title ??
+              (msg.isUser ? 'Saved Chat Message' : 'AI Reply Note'),
+        );
+        break;
+      case 'select':
+        setState(() => _selectedMessageIds.add(msg.id));
+        break;
+      case 'speak':
+        widget.aiStore.toggleSpeakMessage(msg);
+        break;
+    }
+  }
+
   String _formatDuration(Duration d) {
     final mins = d.inMinutes;
     final secs = d.inSeconds % 60;
@@ -297,7 +484,9 @@ class _AiChatSheetState extends State<AiChatSheet> with WidgetsBindingObserver {
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
-            if (_activeTab != _AiSheetTab.chat) {
+            if (_isSelectionMode) {
+              setState(() => _selectedMessageIds.clear());
+            } else if (_activeTab != _AiSheetTab.chat) {
               setState(() => _activeTab = _AiSheetTab.chat);
             } else {
               widget.onClose();
@@ -306,7 +495,58 @@ class _AiChatSheetState extends State<AiChatSheet> with WidgetsBindingObserver {
           child: Scaffold(
           backgroundColor: chatBg,
           resizeToAvoidBottomInset: true,
-          appBar: AppBar(
+          appBar: _isSelectionMode
+              ? AppBar(
+                  backgroundColor: theme.colorScheme.primary,
+                  foregroundColor: Colors.white,
+                  leading: IconButton(
+                    tooltip: 'Cancel selection',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () =>
+                        setState(() => _selectedMessageIds.clear()),
+                  ),
+                  title: Text(
+                    '${_selectedMessageIds.length} selected',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  actions: [
+                    IconButton(
+                      tooltip: 'Save to Notes',
+                      icon: const Icon(Icons.note_add_outlined),
+                      onPressed: () async {
+                        final text = _formatSelectedForShare(messages);
+                        setState(() => _selectedMessageIds.clear());
+                        await _saveTextToNotes(
+                          text,
+                          suggestedTitle: 'Saved AI Chat',
+                        );
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'Copy selected',
+                      icon: const Icon(Icons.copy_rounded),
+                      onPressed: () async {
+                        final text = _formatSelectedForShare(messages);
+                        setState(() => _selectedMessageIds.clear());
+                        await _copyText(text);
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'Share selected',
+                      icon: const Icon(Icons.share_rounded),
+                      onPressed: () async {
+                        final text = _formatSelectedForShare(messages);
+                        setState(() => _selectedMessageIds.clear());
+                        await _shareText(text, subject: 'AI Chief of Staff');
+                      },
+                    ),
+                  ],
+                )
+              : AppBar(
             backgroundColor: theme.colorScheme.primary,
             foregroundColor: Colors.white,
             elevation: 0,
@@ -400,6 +640,12 @@ class _AiChatSheetState extends State<AiChatSheet> with WidgetsBindingObserver {
                     case _MenuAction.newProjectForm:
                       _openProjectForm();
                       break;
+                    case _MenuAction.shareChat:
+                      _shareText(
+                        _formatRecentChatForShare(messages),
+                        subject: 'AI Chief of Staff Chat',
+                      );
+                      break;
                     case _MenuAction.checkIn:
                       setState(() => _activeTab = _AiSheetTab.chat);
                       store.runProactiveCheckin(manual: true);
@@ -432,6 +678,16 @@ class _AiChatSheetState extends State<AiChatSheet> with WidgetsBindingObserver {
                       title: Text('New Project Form'),
                     ),
                   ),
+                  if (messages.isNotEmpty)
+                    const PopupMenuItem(
+                      value: _MenuAction.shareChat,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.share_rounded, size: 20),
+                        title: Text('Share Chat'),
+                      ),
+                    ),
                   const PopupMenuItem(
                     value: _MenuAction.checkIn,
                     child: ListTile(
@@ -739,10 +995,25 @@ class _AiChatSheetState extends State<AiChatSheet> with WidgetsBindingObserver {
                                   maxWidth: maxBubbleW,
                                   isLatest: isLast,
                                   isApplying: store.isApplyingPlan,
+                                  isSelected:
+                                      _selectedMessageIds.contains(msg.id),
                                   isSpeaking:
                                       store.speakingMessageId == msg.id,
                                   onToggleSpeak: () =>
                                       store.toggleSpeakMessage(msg),
+                                  onShare: () => _shareText(
+                                    _plainMessageText(msg),
+                                    subject: 'AI Chief of Staff',
+                                  ),
+                                  onTapBubble: () {
+                                    if (_isSelectionMode) {
+                                      _toggleSelectMessage(msg.id);
+                                    } else {
+                                      _showMessageOptionsSheet(msg);
+                                    }
+                                  },
+                                  onLongPressBubble: () =>
+                                      _showMessageOptionsSheet(msg),
                                   learnedNotes: learnedNotes,
                                   intakeForm: intakeForm,
                                   onOpenIntakeForm: intakeForm == null
@@ -1095,8 +1366,12 @@ class _MessageBubble extends StatelessWidget {
     required this.maxWidth,
     required this.isLatest,
     required this.isApplying,
+    this.isSelected = false,
     this.isSpeaking = false,
     this.onToggleSpeak,
+    this.onShare,
+    this.onTapBubble,
+    this.onLongPressBubble,
     this.learnedNotes = const [],
     this.intakeForm,
     this.onOpenIntakeForm,
@@ -1112,8 +1387,12 @@ class _MessageBubble extends StatelessWidget {
   final double maxWidth;
   final bool isLatest;
   final bool isApplying;
+  final bool isSelected;
   final bool isSpeaking;
   final VoidCallback? onToggleSpeak;
+  final VoidCallback? onShare;
+  final VoidCallback? onTapBubble;
+  final VoidCallback? onLongPressBubble;
   final List<String> learnedNotes;
   final ProjectIntakePrefill? intakeForm;
   final VoidCallback? onOpenIntakeForm;
@@ -1135,86 +1414,121 @@ class _MessageBubble extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.78)
         : theme.colorScheme.onSurfaceVariant;
 
-    return Padding(
+    return Container(
+      width: double.infinity,
+      color: isSelected
+          ? theme.colorScheme.primary.withValues(alpha: 0.14)
+          : Colors.transparent,
       padding: const EdgeInsets.only(bottom: 7),
       child: Column(
         crossAxisAlignment:
             isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
-          Container(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
-            decoration: BoxDecoration(
-              color: bubbleColor,
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(16),
-                topRight: const Radius.circular(16),
-                bottomLeft: Radius.circular(isUser ? 16 : 4),
-                bottomRight: Radius.circular(isUser ? 4 : 16),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.05),
-                  blurRadius: 3,
-                  offset: const Offset(0, 1),
+          GestureDetector(
+            onTap: onTapBubble,
+            onLongPress: onLongPressBubble,
+            child: Container(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
+              decoration: BoxDecoration(
+                color: bubbleColor,
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(16),
+                  topRight: const Radius.circular(16),
+                  bottomLeft: Radius.circular(isUser ? 16 : 4),
+                  bottomRight: Radius.circular(isUser ? 4 : 16),
                 ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isUser ? msg.content : cleanAiReplyText(msg.content),
-                  style: TextStyle(
-                    color: isUser ? Colors.white : theme.colorScheme.onSurface,
-                    fontSize: 14,
-                    height: 1.38,
+                border: isSelected
+                    ? Border.all(
+                        color: theme.colorScheme.primary,
+                        width: 1.8,
+                      )
+                    : null,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.05),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
                   ),
-                ),
-                const SizedBox(height: 3),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      timeStr,
-                      style: TextStyle(fontSize: 10.5, color: metaColor),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isUser ? msg.content : cleanAiReplyText(msg.content),
+                    style: TextStyle(
+                      color: isUser ? Colors.white : theme.colorScheme.onSurface,
+                      fontSize: 14,
+                      height: 1.38,
                     ),
-                    if (isUser) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.done_all_rounded,
-                        size: 13.5,
-                        color: metaColor,
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        timeStr,
+                        style: TextStyle(fontSize: 10.5, color: metaColor),
                       ),
-                    ],
-                    if (!isUser && onToggleSpeak != null) ...[
-                      const SizedBox(width: 6),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: onToggleSpeak,
-                        child: Tooltip(
-                          message: isSpeaking ? 'Stop speaking' : 'Listen',
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 3,
-                              vertical: 1,
-                            ),
-                            child: Icon(
-                              isSpeaking
-                                  ? Icons.stop_circle_outlined
-                                  : Icons.volume_up_outlined,
-                              size: 14.5,
-                              color: isSpeaking
-                                  ? theme.colorScheme.primary
-                                  : metaColor,
+                      if (isUser) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.done_all_rounded,
+                          size: 13.5,
+                          color: metaColor,
+                        ),
+                      ],
+                      if (!isUser && onToggleSpeak != null) ...[
+                        const SizedBox(width: 6),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: onToggleSpeak,
+                          child: Tooltip(
+                            message: isSpeaking ? 'Stop speaking' : 'Listen',
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                                vertical: 1,
+                              ),
+                              child: Icon(
+                                isSpeaking
+                                    ? Icons.stop_circle_outlined
+                                    : Icons.volume_up_outlined,
+                                size: 14.5,
+                                color: isSpeaking
+                                    ? theme.colorScheme.primary
+                                    : metaColor,
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
+                      if (!isUser && onShare != null) ...[
+                        const SizedBox(width: 4),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: onShare,
+                          child: Tooltip(
+                            message: 'Share reply',
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                                vertical: 1,
+                              ),
+                              child: Icon(
+                                Icons.share_outlined,
+                                size: 13.5,
+                                color: metaColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
           if (!isUser && learnedNotes.isNotEmpty)

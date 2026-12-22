@@ -8,6 +8,7 @@ import '../models/project.dart';
 import '../models/reminder.dart';
 import '../models/sprint.dart';
 import '../models/team.dart';
+import '../models/user_note.dart';
 
 class ErpContextBuilder {
   const ErpContextBuilder();
@@ -27,6 +28,8 @@ class ErpContextBuilder {
     List<ProjectExtraCost> extraCosts = const [],
     List<ExpenseEntry> expenses = const [],
     List<IncomeEntry> incomes = const [],
+    List<UserNote> notes = const [],
+    List<NoteFolder> noteFolders = const [],
   }) {
     final today = dateOnly(now);
     final b = StringBuffer();
@@ -141,6 +144,48 @@ class ErpContextBuilder {
     for (final t in pendingTasks.take(15)) {
       b.writeln('- id=${t.id} | title="${t.title}" | trigger=${t.triggerAt.toIso8601String()} | recurrence=${t.recurrence}');
     }
+    b.writeln();
+
+    b.writeln('USER NOTES & SAVED INFORMATION (${notes.length}):');
+    if (noteFolders.isNotEmpty) {
+      b.writeln('  Folders: ${noteFolders.map((f) => f.name).join(', ')}');
+    }
+    final sortedNotes = List<UserNote>.from(notes)
+      ..sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
+    for (final n in sortedNotes.take(40)) {
+      final flags = [
+        if (n.isPinned) '[Pinned]',
+        if (n.isFavorite) '[Favorite]',
+      ].join(' ');
+      final folderTag = n.folderName != null && n.folderName!.isNotEmpty
+          ? ' | folder="${n.folderName}"'
+          : '';
+      final tagsTag = n.tags.isNotEmpty
+          ? ' | tags=${n.tags.map((t) => '#$t').join(',')}'
+          : '';
+      final remTag = n.reminderAt != null
+          ? ' | reminder=${n.reminderAt!.toIso8601String()}'
+          : '';
+      b.writeln(
+        '- note_id=${n.id} | ${flags.isNotEmpty ? '$flags ' : ''}title="${n.displayTitle}"$folderTag$tagsTag$remTag',
+      );
+      final body = n.content.trim();
+      if (body.isNotEmpty) {
+        final clipped = body.length > 700 ? '${body.substring(0, 700)}...' : body;
+        final single = clipped.replaceAll('\n', ' / ');
+        b.writeln('    body: $single');
+      }
+      if (n.checklist.isNotEmpty) {
+        final itemsStr = n.checklist
+            .map((c) => '${c.isChecked ? '[x]' : '[ ]'} ${c.text}')
+            .join('; ');
+        b.writeln('    checklist: $itemsStr');
+      }
+    }
+    if (notes.isEmpty) b.writeln('- (none)');
 
     return b.toString();
   }
